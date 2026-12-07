@@ -13,13 +13,26 @@ app = Flask(__name__)
 
 
 def buildYML(routers, tcp_routers=None, udp_routers=None):
-    def relay_service(name):
+    from urllib.parse import urlparse
+
+    def node_address_for_tcp_udp():
+        """TCP/UDP services need an 'address' (host:port), not a 'url'."""
+        parsed = urlparse(config.NODE_ADDRESS if '://' in config.NODE_ADDRESS
+                          else '//' + config.NODE_ADDRESS)
+        host = parsed.hostname or config.NODE_ADDRESS
+        port = parsed.port
+        if port is None:
+            port = 443 if parsed.scheme == 'https' else 80
+        return f"{host}:{port}"
+
+    def relay_service(name, address=None):
+        server_key = 'address' if address else 'url'
         return {
             name: {
                 "loadBalancer": {
                     "servers": [
                         {
-                            "url": config.NODE_ADDRESS
+                            server_key: address or config.NODE_ADDRESS
                         }
                     ]
                 }
@@ -35,18 +48,20 @@ def buildYML(routers, tcp_routers=None, udp_routers=None):
         },
     }
 
-    # TCP routers must reference services defined in the 'tcp' section
+    # TCP routers must reference services defined in the 'tcp' section;
+    # TCP/UDP service servers use 'address' (host:port) instead of 'url'
+    tcp_udp_address = node_address_for_tcp_udp()
     if tcp_routers:
         data['tcp'] = {
             'routers': tcp_routers,
-            'services': relay_service(config.NODE_NAME+"-relay-tcp")
+            'services': relay_service(config.NODE_NAME+"-relay-tcp", tcp_udp_address)
         }
 
     # UDP routers must reference services defined in the 'udp' section
     if udp_routers:
         data['udp'] = {
             'routers': udp_routers,
-            'services': relay_service(config.NODE_NAME+"-relay-udp")
+            'services': relay_service(config.NODE_NAME+"-relay-udp", tcp_udp_address)
         }
 
     yaml_content = yaml.dump(data, default_flow_style=False)
