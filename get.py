@@ -75,6 +75,8 @@ def get_entrypoint_details(url=None):
     """
     Fetch entrypoints with their details (name, port, ...) from the
     Traefik API. Defaults to the local Traefik URL.
+    Returns a dict keyed by entrypoint name, e.g.
+    {'web': {'address': ':80', 'port': 80}, ...}
     """
     if url is None:
         url = config.TRAEFIK_URL
@@ -86,15 +88,19 @@ def get_entrypoint_details(url=None):
         if response.status_code == 200:
             data = response.json()
             if data:
-                return data
+                details = {}
+                for entrypoint in data:
+                    name = entrypoint.get('name', "unnamed")
+                    details[name] = entrypoint
+                return details
             else:
                 logger.info("No Entry Points found.")
-                return []
+                return {}
         else:
             logger.error(f"Failed to get data from Traefik API. Status code: {response.status_code}")
     except requests.exceptions.RequestException as e:
         logger.error(f"An error occurred: {e}")
-    return []
+    return {}
 
 def get_remote_entrypoints():
     if config.REMOTE_TRAEFIK_URL == "":

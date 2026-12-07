@@ -1,5 +1,6 @@
 import requests
 import json
+from urllib.parse import urlparse
 from flask import Flask, Response, redirect
 import yaml
 import get
@@ -12,34 +13,59 @@ import webui.uiMain as webui
 app = Flask(__name__)
 
 
-def buildYML(routers, tcp_routers=None, udp_routers=None):
-    from urllib.parse import urlparse
+def node_host():
+    """Extract the hostname from NODE_ADDRESS."""
+    parsed = urlparse(config.NODE_ADDRESS if '://' in config.NODE_ADDRESS
+                      else '//' + config.NODE_ADDRESS)
+    return parsed.hostname or config.NODE_ADDRESS
 
-    def node_address_for_tcp_udp():
-        """TCP/UDP services need an 'address' (host:port), not a 'url'."""
-        parsed = urlparse(config.NODE_ADDRESS if '://' in config.NODE_ADDRESS
-                          else '//' + config.NODE_ADDRESS)
-        host = parsed.hostname or config.NODE_ADDRESS
-        port = parsed.port
+
+def tcp_udp_services(entrypoints, protocol):
+    """
+    Build a services dict for TCP/UDP routers, one service per entrypoint,
+    since each entrypoint has its own specific port on the node.
+    Returns (services, router_service_map) where router_service_map maps
+    an entrypoint name to the service name routers should reference.
+    """
+    entrypoint_details = get.get_entrypoint_details()
+    host = node_host()
+
+    services = {}
+    service_map = {}
+    for entrypoint in entrypoints:
+        port = utils.entryPointPort(entrypoint, entrypoint_details)
         if port is None:
-            port = 443 if parsed.scheme == 'https' else 80
-        return f"{host}:{port}"
-
-    def relay_service(name, address=None):
-        server_key = 'address' if address else 'url'
-        return {
-            name: {
-                "loadBalancer": {
-                    "servers": [
-                        {
-                            server_key: address or config.NODE_ADDRESS
-                        }
-                    ]
-                }
+            from globals import logger
+            logger.warning(
+                f"Could not determine port for entry point '{entrypoint}'. "
+                f"Skipping {protocol} service for it.")
+            continue
+        service_name = f"{config.NODE_NAME}-relay-{protocol}-{entrypoint}"
+        services[service_name] = {
+            "loadBalancer": {
+                "servers": [
+                    {
+                        "address": f"{host}:{port}"
+                    }
+                ]
             }
         }
+        service_map[entrypoint] = service_name
+    return services, service_map
 
-    services = relay_service(config.NODE_NAME+"-relay")
+
+def buildYML(routers, tcp_routers=None, udp_routers=None):
+    services = {
+        config.NODE_NAME+"-relay": {
+            "loadBalancer": {
+                "servers": [
+                    {
+                        "url": config.NODE_ADDRESS
+                    }
+                ]
+            }
+        }
+    }
 
     data = {
         'http': {
@@ -48,21 +74,35 @@ def buildYML(routers, tcp_routers=None, udp_routers=None):
         },
     }
 
-    # TCP routers must reference services defined in the 'tcp' section;
-    # TCP/UDP service servers use 'address' (host:port) instead of 'url'
-    tcp_udp_address = node_address_for_tcp_udp()
+    # TCP/UDP routers get one service per entrypoint, since each
+    # entrypoint has its own specific port on the node
     if tcp_routers:
-        data['tcp'] = {
-            'routers': tcp_routers,
-            'services': relay_service(config.NODE_NAME+"-relay-tcp", tcp_udp_address)
-        }
+        tcp_services, tcp_service_map = tcp_udp_services(
+            {ep for r in tcp_routers.values() for ep in r['entryPoints']},
+            'tcp')
+        for router in tcp_routers.values():
+            router['service'] = tcp_service_map.get(
+                router['entryPoints'][0],
+                config.NODE_NAME+"-relay-tcp")
+        if tcp_services:
+            data['tcp'] = {
+                'routers': tcp_routers,
+                'services': tcp_services
+            }
 
-    # UDP routers must reference services defined in the 'udp' section
     if udp_routers:
-        data['udp'] = {
-            'routers': udp_routers,
-            'services': relay_service(config.NODE_NAME+"-relay-udp", tcp_udp_address)
-        }
+        udp_services, udp_service_map = tcp_udp_services(
+            {ep for r in udp_routers.values() for ep in r['entryPoints']},
+            'udp')
+        for router in udp_routers.values():
+            router['service'] = udp_service_map.get(
+                router['entryPoints'][0],
+                config.NODE_NAME+"-relay-udp")
+        if udp_services:
+            data['udp'] = {
+                'routers': udp_routers,
+                'services': udp_services
+            }
 
     yaml_content = yaml.dump(data, default_flow_style=False)
     return yaml_content
