@@ -46,15 +46,28 @@ def entryPointPort(entryPoint, entrypoint_details):
         return None
 
 
-def entryPointsTranslation(entryPoints):
-    config.ENTRYPOINT_MAPPING 
-    output  = []
+def entryPointsMapping(entryPoints):
+    """
+    Translate local entrypoint names to their configured remote names.
+    Returns a list of (local_name, remote_name) tuples, or ([], True) if
+    one of the entrypoints is mapped to -1 (deny).
+    """
+    output = []
     for entryPoint in entryPoints:
         if entryPoint in config.ENTRYPOINT_MAPPING:
-            if entryPoint == -1:
+            if config.ENTRYPOINT_MAPPING[entryPoint] == -1:
                 return [], True
-            if entryPoint not in output:
-                output.append(config.ENTRYPOINT_MAPPING[entryPoint])
+            pair = (entryPoint, config.ENTRYPOINT_MAPPING[entryPoint])
+            if pair not in output:
+                output.append(pair)
         else:
             logger.warning(f"Entry point '{entryPoint}' not found in mapping. Will not be left out.")
+    return output, False
+
+
+def entryPointsTranslation(entryPoints):
+    output = []
+    for local, remote in entryPointsMapping(entryPoints)[0]:
+        if remote not in output:
+            output.append(remote)
     return output, False

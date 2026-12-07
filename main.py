@@ -20,27 +20,30 @@ def node_host():
     return parsed.hostname or config.NODE_ADDRESS
 
 
-def tcp_udp_services(entrypoints, protocol):
+def tcp_udp_services(pairs, protocol):
     """
-    Build a services dict for TCP/UDP routers, one service per entrypoint,
-    since each entrypoint has its own specific port on the node.
-    Returns (services, router_service_map) where router_service_map maps
-    an entrypoint name to the service name routers should reference.
+    Build a services dict for TCP/UDP routers, one service per local
+    entrypoint, since each entrypoint has its own specific port on the node.
+
+    pairs is an iterable of (local_entrypoint, remote_entrypoint) tuples.
+    Returns (services, service_map) where service_map maps a local
+    entrypoint name to the service name routers should reference.
     """
     entrypoint_details = get.get_entrypoint_details()
     host = node_host()
 
     services = {}
     service_map = {}
-    for entrypoint in entrypoints:
-        port = utils.entryPointPort(entrypoint, entrypoint_details)
+    for local, remote in pairs:
+        port = utils.entryPointPort(local, entrypoint_details)
         if port is None:
-            from globals import logger
-            logger.warning(
-                f"Could not determine port for entry point '{entrypoint}'. "
+            globals.logger.warning(
+                f"Could not determine port for entry point '{local}'. "
                 f"Skipping {protocol} service for it.")
             continue
-        service_name = f"{config.NODE_NAME}-relay-{protocol}-{entrypoint}"
+        if local in service_map:
+            continue
+        service_name = f"{config.NODE_NAME}-relay-{protocol}-{local}"
         services[service_name] = {
             "loadBalancer": {
                 "servers": [
@@ -50,7 +53,7 @@ def tcp_udp_services(entrypoints, protocol):
                 ]
             }
         }
-        service_map[entrypoint] = service_name
+        service_map[local] = service_name
     return services, service_map
 
 
@@ -74,16 +77,19 @@ def buildYML(routers, tcp_routers=None, udp_routers=None):
         },
     }
 
-    # TCP/UDP routers get one service per entrypoint, since each
-    # entrypoint has its own specific port on the node
+    # TCP/UDP routers get one service per local entrypoint, since each
+    # entrypoint has its own specific port on the node. The routers
+    # reference the services selected by their (local) entrypoint.
     if tcp_routers:
-        tcp_services, tcp_service_map = tcp_udp_services(
-            {ep for r in tcp_routers.values() for ep in r['entryPoints']},
-            'tcp')
+        pairs = {pair for r in tcp_routers.values() for pair in r['entrypointPairs']}
+        tcp_services, tcp_service_map = tcp_udp_services(pairs, 'tcp')
         for router in tcp_routers.values():
+            pairs = router['entrypointPairs']
+            local_ep = pairs[0][0]
             router['service'] = tcp_service_map.get(
-                router['entryPoints'][0],
-                config.NODE_NAME+"-relay-tcp")
+                local_ep, config.NODE_NAME+"-relay-tcp")
+            router['entryPoints'] = [remote for _, remote in pairs]
+            del router['entrypointPairs']
         if tcp_services:
             data['tcp'] = {
                 'routers': tcp_routers,
@@ -91,13 +97,15 @@ def buildYML(routers, tcp_routers=None, udp_routers=None):
             }
 
     if udp_routers:
-        udp_services, udp_service_map = tcp_udp_services(
-            {ep for r in udp_routers.values() for ep in r['entryPoints']},
-            'udp')
+        pairs = {pair for r in udp_routers.values() for pair in r['entrypointPairs']}
+        udp_services, udp_service_map = tcp_udp_services(pairs, 'udp')
         for router in udp_routers.values():
+            pairs = router['entrypointPairs']
+            local_ep = pairs[0][0]
             router['service'] = udp_service_map.get(
-                router['entryPoints'][0],
-                config.NODE_NAME+"-relay-udp")
+                local_ep, config.NODE_NAME+"-relay-udp")
+            router['entryPoints'] = [remote for _, remote in pairs]
+            del router['entrypointPairs']
         if udp_services:
             data['udp'] = {
                 'routers': udp_routers,
@@ -134,13 +142,13 @@ def serve_yaml():
     for router_name, router_info in data.items():
         router_name, router_src = router_name.split('@')
         if router_src == "docker":
-            entrypoints, deny = utils.entryPointsTranslation(
+            pairs, deny = utils.entryPointsMapping(
                 router_info.get('entryPoints', []))
             if deny or not globals.router_matcher(router_name):
                 continue
             entry = {
                 "service": config.NODE_NAME+"-relay-tcp",
-                "entryPoints": entrypoints,
+                "entrypointPairs": pairs,
             }
             # TCP routers use a HostSNI rule (may be empty, e.g. for
             # catch-all routers)
@@ -153,13 +161,13 @@ def serve_yaml():
     for router_name, router_info in data.items():
         router_name, router_src = router_name.split('@')
         if router_src == "docker":
-            entrypoints, deny = utils.entryPointsTranslation(
+            pairs, deny = utils.entryPointsMapping(
                 router_info.get('entryPoints', []))
             if deny or not globals.router_matcher(router_name):
                 continue
             udp_routers[router_name] = {
                 "service": config.NODE_NAME+"-relay-udp",
-                "entryPoints": entrypoints,
+                "entrypointPairs": pairs,
             }
 
     # Return YAML content as a response with 'application/x-yaml' MIME type
