@@ -71,19 +71,22 @@ def get_entrypoints():
         logger.error(f"An error occurred: {e}")
     return {}
 
-def get_remote_entrypoints():
-    if config.REMOTE_TRAEFIK_URL == "":
-        logger.error("No remote Traefik URL configured.")
-        return []
+def get_entrypoint_details(url=None):
+    """
+    Fetch entrypoints with their details (name, port, ...) from the
+    Traefik API. Defaults to the local Traefik URL.
+    """
+    if url is None:
+        url = config.TRAEFIK_URL
     try:
         # Send GET request to Traefik API
-        response = requests.get(config.REMOTE_TRAEFIK_URL+"api/entrypoints")
+        response = requests.get(url+"api/entrypoints")
 
         # Check if the request was successful
         if response.status_code == 200:
             data = response.json()
             if data:
-                return [entrypoint.get('name', "unnamed") for entrypoint in data]
+                return data
             else:
                 logger.info("No Entry Points found.")
                 return []
@@ -91,4 +94,11 @@ def get_remote_entrypoints():
             logger.error(f"Failed to get data from Traefik API. Status code: {response.status_code}")
     except requests.exceptions.RequestException as e:
         logger.error(f"An error occurred: {e}")
-    return {}
+    return []
+
+def get_remote_entrypoints():
+    if config.REMOTE_TRAEFIK_URL == "":
+        logger.error("No remote Traefik URL configured.")
+        return []
+    return [entrypoint.get('name', "unnamed")
+            for entrypoint in get_entrypoint_details(config.REMOTE_TRAEFIK_URL)]

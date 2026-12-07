@@ -25,6 +25,27 @@ def compile_router_matcher() -> Callable[[str], bool]:
 globals.router_matcher = compile_router_matcher()
 
 
+def entryPointPort(entryPoint, entrypoint_details):
+    """
+    Get the port of an entrypoint from entrypoint details as returned by
+    the Traefik /api/entrypoints endpoint (list of dicts with 'name' and
+    either 'port' or an 'address' like ':2222').
+    Returns None if the port cannot be determined.
+    """
+    ep = entrypoint_details.get(entryPoint)
+    if not ep:
+        return None
+    port = ep.get('port')
+    if port is None:
+        address = ep.get('address', '')
+        if ':' in address:
+            port = address.rsplit(':', 1)[1]
+    try:
+        return int(port)
+    except (TypeError, ValueError):
+        return None
+
+
 def entryPointsTranslation(entryPoints):
     config.ENTRYPOINT_MAPPING 
     output  = []
