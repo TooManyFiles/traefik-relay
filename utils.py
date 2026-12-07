@@ -28,8 +28,8 @@ globals.router_matcher = compile_router_matcher()
 def entryPointPort(entryPoint, entrypoint_details):
     """
     Get the port of an entrypoint from entrypoint details as returned by
-    the Traefik /api/entrypoints endpoint (list of dicts with 'name' and
-    either 'port' or an 'address' like ':2222').
+    the Traefik /api/entrypoints endpoint (dicts with 'name' and an
+    'address' like ':2222' or ':2222/tcp').
     Returns None if the port cannot be determined.
     """
     ep = entrypoint_details.get(entryPoint)
@@ -39,7 +39,8 @@ def entryPointPort(entryPoint, entrypoint_details):
     if port is None:
         address = ep.get('address', '')
         if ':' in address:
-            port = address.rsplit(':', 1)[1]
+            # Strip protocol suffix, e.g. ':2222/tcp' -> '2222'
+            port = address.rsplit(':', 1)[1].split('/', 1)[0]
     try:
         return int(port)
     except (TypeError, ValueError):

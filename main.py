@@ -28,21 +28,27 @@ def tcp_udp_services(pairs, protocol):
     pairs is an iterable of (local_entrypoint, remote_entrypoint) tuples.
     Returns (services, service_map) where service_map maps a local
     entrypoint name to the service name routers should reference.
+    Falls back to the default port derived from NODE_ADDRESS when the
+    entrypoint's port cannot be determined, so routers are never dropped.
     """
     entrypoint_details = get.get_entrypoint_details()
     host = node_host()
+    scheme = urlparse(config.NODE_ADDRESS).scheme
+    default_port = 443 if scheme == 'https' else 80
 
     services = {}
     service_map = {}
     for local, remote in pairs:
+        if local in service_map:
+            continue
         port = utils.entryPointPort(local, entrypoint_details)
         if port is None:
             globals.logger.warning(
-                f"Could not determine port for entry point '{local}'. "
-                f"Skipping {protocol} service for it.")
-            continue
-        if local in service_map:
-            continue
+                f"Could not determine port for entry point '{local}' "
+                f"(local Traefik has {len(entrypoint_details)} entrypoints). "
+                f"Falling back to default port {default_port} for "
+                f"{protocol} service.")
+            port = default_port
         service_name = f"{config.NODE_NAME}-relay-{protocol}-{local}"
         services[service_name] = {
             "loadBalancer": {
@@ -144,7 +150,7 @@ def serve_yaml():
         if router_src == "docker":
             pairs, deny = utils.entryPointsMapping(
                 router_info.get('entryPoints', []))
-            if deny or not globals.router_matcher(router_name):
+            if deny or not pairs or not globals.router_matcher(router_name):
                 continue
             entry = {
                 "service": config.NODE_NAME+"-relay-tcp",
@@ -163,7 +169,7 @@ def serve_yaml():
         if router_src == "docker":
             pairs, deny = utils.entryPointsMapping(
                 router_info.get('entryPoints', []))
-            if deny or not globals.router_matcher(router_name):
+            if deny or not pairs or not globals.router_matcher(router_name):
                 continue
             udp_routers[router_name] = {
                 "service": config.NODE_NAME+"-relay-udp",
