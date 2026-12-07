@@ -3,7 +3,13 @@ import requests
 import config
 from globals import logger
 
-def get_http_routers():
+def _get_routers(section: str, label: str):
+    """
+    Fetch routers of a given type from the Traefik API.
+
+    section is the key in the api/rawdata response, e.g. 'routers',
+    'tcpRouters' or 'udpRouters'. label is used for logging only.
+    """
     try:
         # Send GET request to Traefik API
         response = requests.get(config.TRAEFIK_URL+"api/rawdata")
@@ -11,24 +17,40 @@ def get_http_routers():
         # Check if the request was successful
         if response.status_code == 200:
             data = response.json()
-            
-            # Extract HTTP routers from the response data
-            routers = data.get('routers', {})
-            
+
+            # Extract routers of the requested type from the response data
+            routers = data.get(section, {})
+
             if routers:
-                logger.debug("HTTP Routers:")
+                logger.debug(f"{label} Routers:")
                 for router_name, router_info in routers.items():
                     logger.debug(f"\nRouter Name: {router_name}")
                     logger.debug(json.dumps(router_info, indent=4))
                 return routers
             else:
-                logger.info("No HTTP routers found.")
+                logger.info(f"No {label} routers found.")
                 return {}
         else:
             logger.error(f"Failed to get data from Traefik API. Status code: {response.status_code}")
     except requests.exceptions.RequestException as e:
         logger.error(f"An error occurred: {e}")
     return {}
+
+
+def get_http_routers():
+    return _get_routers('routers', 'HTTP')
+
+
+def get_tcp_routers():
+    if not config.ENABLE_TCP:
+        return {}
+    return _get_routers('tcpRouters', 'TCP')
+
+
+def get_udp_routers():
+    if not config.ENABLE_UDP:
+        return {}
+    return _get_routers('udpRouters', 'UDP')
 
 def get_entrypoints():
     try:

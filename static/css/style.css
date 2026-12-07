@@ -35,6 +35,36 @@
     --connection-border-color: #444;
 }
 
+/* Router type badge (HTTP/TCP/UDP) */
+.router-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.router-type-badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #fff;
+}
+
+.router-type-http {
+    background-color: #2196F3;
+}
+
+.router-type-tcp {
+    background-color: #FF9800;
+}
+
+.router-type-udp {
+    background-color: #9C27B0;
+}
+
 /* Global Reset */
 * {
     margin: 0;

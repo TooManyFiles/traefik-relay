@@ -12,18 +12,21 @@ import webui.uiMain as webui
 app = Flask(__name__)
 
 
-def buildYML(routers):
-    services = {
-        config.NODE_NAME+"-relay": {
-            "loadBalancer": {
-                "servers": [
-                    {
-                        "url": config.NODE_ADDRESS
-                    }
-                ]
+def buildYML(routers, tcp_routers=None, udp_routers=None):
+    def relay_service(name):
+        return {
+            name: {
+                "loadBalancer": {
+                    "servers": [
+                        {
+                            "url": config.NODE_ADDRESS
+                        }
+                    ]
+                }
             }
         }
-    }
+
+    services = relay_service(config.NODE_NAME+"-relay")
 
     data = {
         'http': {
@@ -31,6 +34,21 @@ def buildYML(routers):
             'services': services
         },
     }
+
+    # TCP routers must reference services defined in the 'tcp' section
+    if tcp_routers:
+        data['tcp'] = {
+            'routers': tcp_routers,
+            'services': relay_service(config.NODE_NAME+"-relay-tcp")
+        }
+
+    # UDP routers must reference services defined in the 'udp' section
+    if udp_routers:
+        data['udp'] = {
+            'routers': udp_routers,
+            'services': relay_service(config.NODE_NAME+"-relay-udp")
+        }
+
     yaml_content = yaml.dump(data, default_flow_style=False)
     return yaml_content
 
@@ -40,6 +58,8 @@ def buildYML(routers):
 @app.route('/traefik/dynamic.yml', methods=['GET'])
 def serve_yaml():
     routers = {}
+    tcp_routers = {}
+    udp_routers = {}
     data = get.get_http_routers()
     for router_name, router_info in data.items():
         router_name, router_src = router_name.split('@')
@@ -55,8 +75,41 @@ def serve_yaml():
             }
             routers[router_name] = data
 
+    data = get.get_tcp_routers()
+    for router_name, router_info in data.items():
+        router_name, router_src = router_name.split('@')
+        if router_src == "docker":
+            entrypoints, deny = utils.entryPointsTranslation(
+                router_info.get('entryPoints', []))
+            if deny or not globals.router_matcher(router_name):
+                continue
+            entry = {
+                "service": config.NODE_NAME+"-relay-tcp",
+                "entryPoints": entrypoints,
+            }
+            # TCP routers use a HostSNI rule (may be empty, e.g. for
+            # catch-all routers)
+            rule = router_info.get('rule', '')
+            if rule:
+                entry["rule"] = rule
+            tcp_routers[router_name] = entry
+
+    data = get.get_udp_routers()
+    for router_name, router_info in data.items():
+        router_name, router_src = router_name.split('@')
+        if router_src == "docker":
+            entrypoints, deny = utils.entryPointsTranslation(
+                router_info.get('entryPoints', []))
+            if deny or not globals.router_matcher(router_name):
+                continue
+            udp_routers[router_name] = {
+                "service": config.NODE_NAME+"-relay-udp",
+                "entryPoints": entrypoints,
+            }
+
     # Return YAML content as a response with 'application/x-yaml' MIME type
-    return Response(buildYML(routers), mimetype='application/x-yaml')
+    return Response(buildYML(routers, tcp_routers, udp_routers),
+                    mimetype='application/x-yaml')
 
 
 def shouldRelay(router_name):

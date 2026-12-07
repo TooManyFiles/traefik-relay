@@ -28,6 +28,16 @@ if not NODE_ADDRESS.endswith('/'):
 REMOTE_TRAEFIK_URL = os.getenv('REMOTE_TRAEFIK_URL', '')
 if REMOTE_TRAEFIK_URL and not REMOTE_TRAEFIK_URL.endswith('/'):
     REMOTE_TRAEFIK_URL += '/'
+
+
+def _env_flag(name: str, default: str) -> bool:
+    value = os.getenv(name, default).strip().lower()
+    return value in ('1', 'true', 'yes', 'on', 'y')
+
+
+# Feature toggles for TCP/UDP router relay
+ENABLE_TCP = _env_flag('ENABLE_TCP', 'true')
+ENABLE_UDP = _env_flag('ENABLE_UDP', 'true')
 # Load additional configuration from config.yml
 CONFIG_FILE = "/app/config/config.yml"
 # Load or create config.yml
